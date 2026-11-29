@@ -572,6 +572,49 @@ class CitasApplicationTests {
                 .andExpect(jsonPath("$[0].saldo").value(350.0));
     }
 
+    @Test
+    void laApiPideSesionYRespetaLosPermisosPorRol() throws Exception {
+        MockMvc seguro = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean(com.gdi.citas.config.RegistroPeticiones.class),
+                        context.getBean(com.gdi.citas.config.FiltroSesion.class)).build();
+        Usuario recepcion = new Usuario();
+        recepcion.setNombreCompleto("Recepción");
+        recepcion.setRol(Rol.Recepcionista);
+        recepcion.setEmail("recepcion@clinica.com");
+        recepcion.setPassword("12345");
+        usuarios.save(recepcion);
+
+        // Sin token: 401 (el horario de la clínica sí es público)
+        seguro.perform(get("/api/citas")).andExpect(status().isUnauthorized());
+        seguro.perform(get("/api/agenda/configuracion")).andExpect(status().isOk());
+        seguro.perform(get("/api/citas").header("Authorization", "Bearer inventado")).andExpect(status().isUnauthorized());
+
+        String token = com.jayway.jsonpath.JsonPath.read(seguro.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"recepcion@clinica.com\",\"password\":\"12345\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.token");
+        String bearer = "Bearer " + token;
+        seguro.perform(get("/api/citas").header("Authorization", bearer)).andExpect(status().isOk());
+        // Recepción no abre expedientes ni elimina citas
+        seguro.perform(get("/api/pacientes/" + juan.getId() + "/expediente").header("Authorization", bearer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.mensaje", containsString("expediente")));
+        seguro.perform(delete("/api/citas/1").header("Authorization", bearer)).andExpect(status().isForbidden());
+        // Pero sí cobra
+        seguro.perform(get("/api/pagos/saldos").header("Authorization", bearer)).andExpect(status().isOk());
+
+        // La odontóloga no registra cobros
+        String tokenDra = com.jayway.jsonpath.JsonPath.read(seguro.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"ana@clinica.com\",\"password\":\"12345\"}")).andReturn().getResponse().getContentAsString(), "$.token");
+        seguro.perform(get("/api/pagos/saldos").header("Authorization", "Bearer " + tokenDra)).andExpect(status().isForbidden());
+        seguro.perform(get("/api/pacientes/" + juan.getId() + "/expediente").header("Authorization", "Bearer " + tokenDra))
+                .andExpect(status().isOk());
+
+        // Al cerrar sesión el token deja de servir
+        seguro.perform(post("/api/auth/salir").header("Authorization", bearer)).andExpect(status().isNoContent());
+        seguro.perform(get("/api/citas").header("Authorization", bearer)).andExpect(status().isUnauthorized());
+    }
+
     private Cita citaGuardada(Paciente p, LocalDate fecha, LocalTime hora, EstadoCita estado) {
         Cita c = new Cita();
         c.setPaciente(p);

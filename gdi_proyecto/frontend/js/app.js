@@ -98,7 +98,8 @@ const App = {
         this._timer = setInterval(() => this.tic(), 60_000);
     },
 
-    cerrarSesion() {
+    async cerrarSesion() {
+        await Api.salir();
         borrarSesion();
         clearInterval(this._timer);
         location.reload();

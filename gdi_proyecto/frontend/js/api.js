@@ -20,16 +20,27 @@ async function peticion(ruta, { metodo = 'GET', cuerpo, params, formulario } = {
     const url = new URL(API_BASE + ruta, location.href);
     Object.entries(params || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v); });
 
+    // Cada petición lleva el token que entregó el inicio de sesión (el backend rechaza las que no lo traen).
+    const encabezados = cuerpo ? { 'Content-Type': 'application/json' } : {};
+    const token = leerSesion()?.token;
+    if (token) encabezados.Authorization = `Bearer ${token}`;
+
     let res;
     try {
         res = await fetch(url, {
             method: metodo,
-            headers: cuerpo ? { 'Content-Type': 'application/json' } : {},
+            headers: encabezados,
             // Los archivos viajan como multipart/form-data (el navegador pone el encabezado).
             body: formulario ?? (cuerpo ? JSON.stringify(cuerpo) : undefined),
         });
     } catch {
         throw new ErrorApi('No hay conexión con el servidor. Verifica que el backend esté encendido.', 0);
+    }
+    // Sesión vencida (o backend reiniciado): se vuelve a la pantalla de inicio de sesión.
+    if (res.status === 401 && ruta !== '/auth/login') {
+        borrarSesion();
+        location.reload();
+        throw new ErrorApi('Tu sesión expiró. Vuelve a iniciar sesión.', 401);
     }
     if (res.status === 204) return null;
     const datos = await res.json().catch(() => null);
@@ -39,6 +50,7 @@ async function peticion(ruta, { metodo = 'GET', cuerpo, params, formulario } = {
 
 const Api = {
     login: (email, password) => peticion('/auth/login', { metodo: 'POST', cuerpo: { email, password } }),
+    salir: () => peticion('/auth/salir', { metodo: 'POST' }).catch(() => null),
     odontologos: () => peticion('/usuarios/odontologos'),
 
     configuracion: () => peticion('/agenda/configuracion'),
@@ -65,7 +77,8 @@ const Api = {
 
     estudios: (pacienteId) => peticion(`/pacientes/${pacienteId}/estudios`),
     subirEstudio: (pacienteId, formData) => peticion(`/pacientes/${pacienteId}/estudios`, { metodo: 'POST', formulario: formData }),
-    urlEstudio: (id) => new URL(`${API_BASE}/estudios/${id}/archivo`, location.href).href,
+    // Las imágenes no pueden mandar encabezados: el token va en la URL.
+    urlEstudio: (id) => { const u = new URL(`${API_BASE}/estudios/${id}/archivo`, location.href); u.searchParams.set('token', leerSesion()?.token || ''); return u.href; },
     eliminarEstudio: (id) => peticion(`/estudios/${id}`, { metodo: 'DELETE' }),
 
     fichas: (pacienteId) => peticion('/fichas-tecnicas', { params: { pacienteId } }),
