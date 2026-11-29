@@ -89,6 +89,8 @@ const App = {
         CitasVista.iniciar();
         PacientesVista.iniciar();
         TecnicoVista.iniciar();
+        InventarioVista.iniciar();
+        PagosVista.iniciar();
         this.pintarReloj();
         this.mostrarVista('agenda');
 
@@ -96,7 +98,8 @@ const App = {
         this._timer = setInterval(() => this.tic(), 60_000);
     },
 
-    cerrarSesion() {
+    async cerrarSesion() {
+        await Api.salir();
         borrarSesion();
         clearInterval(this._timer);
         location.reload();
@@ -105,7 +108,7 @@ const App = {
     mostrarVista(vista) {
         this.vista = vista;
         document.querySelectorAll('#tabs .tab').forEach(t => t.classList.toggle('activo', t.dataset.vista === vista));
-        ['agenda', 'citas', 'pacientes', 'tecnico'].forEach(v => document.getElementById(`vista-${v}`).hidden = v !== vista);
+        ['agenda', 'citas', 'pacientes', 'tecnico', 'inventario', 'pagos'].forEach(v => document.getElementById(`vista-${v}`).hidden = v !== vista);
         this.refrescar();
     },
 
@@ -116,6 +119,8 @@ const App = {
         if (this.vista === 'citas') await CitasVista.cargar();
         if (this.vista === 'pacientes') await PacientesVista.cargar();
         if (this.vista === 'tecnico') await TecnicoVista.cargar();
+        if (this.vista === 'inventario') await InventarioVista.cargar();
+        if (this.vista === 'pagos') await PagosVista.cargar();
     },
 
     /** Cada minuto: actualiza la hora del servidor para que las horas que van pasando se bloqueen solas. */

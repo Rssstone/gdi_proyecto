@@ -43,7 +43,11 @@ import com.gdi.citas.repository.DienteOdontogramaRepository;
 import com.gdi.citas.repository.EstudioRepository;
 import com.gdi.citas.repository.ExpedienteRepository;
 import com.gdi.citas.repository.FichaTecnicaRepository;
+import com.gdi.citas.repository.MaterialRepository;
+import com.gdi.citas.repository.MovimientoInventarioRepository;
 import com.gdi.citas.repository.PacienteRepository;
+import com.gdi.citas.repository.PagoRepository;
+import com.gdi.citas.repository.TratamientoRepository;
 import com.gdi.citas.repository.UsuarioRepository;
 
 /** "Ahora" está fijo en el miércoles 14/10/2026 a las 10:05 (hora de la Ciudad de México). */
@@ -73,6 +77,10 @@ class CitasApplicationTests {
     @Autowired CambioOdontogramaRepository cambios;
     @Autowired FichaTecnicaRepository fichas;
     @Autowired EstudioRepository estudios;
+    @Autowired PagoRepository pagos;
+    @Autowired TratamientoRepository tratamientos;
+    @Autowired MovimientoInventarioRepository movimientos;
+    @Autowired MaterialRepository materiales;
 
     MockMvc mvc;
     Paciente juan;
@@ -83,6 +91,10 @@ class CitasApplicationTests {
     void preparar() {
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean(com.gdi.citas.config.RegistroPeticiones.class)).build();
+        pagos.deleteAll();
+        tratamientos.deleteAll();
+        movimientos.deleteAll();
+        materiales.deleteAll();
         estudios.deleteAll();
         fichas.deleteAll();
         cambios.deleteAll();
@@ -474,6 +486,133 @@ class CitasApplicationTests {
         p.setNombreCompleto(nombre);
         p.setTelefono(telefono);
         return pacientes.save(p);
+    }
+
+    @Test
+    void inventarioNoDejaExistenciaNegativaYAvisaStockBajo() throws Exception {
+        String id = com.jayway.jsonpath.JsonPath.read(mvc.perform(post("/api/inventario").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nombre\":\"Guantes de nitrilo\",\"unidad\":\"caja\",\"cantidadInicial\":5,\"nivelMinimo\":2}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.bajoStock").value(false))
+                .andReturn().getResponse().getContentAsString(), "$.id").toString();
+        // Nombre repetido
+        mvc.perform(post("/api/inventario").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nombre\":\"guantes de NITRILO\",\"nivelMinimo\":1}"))
+                .andExpect(status().isConflict());
+        // Salida mayor a la existencia
+        mvc.perform(post("/api/inventario/" + id + "/movimientos").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipo\":\"Salida\",\"cantidad\":6}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.mensaje", containsString("Solo hay 5")));
+        // Salida válida: queda en el mínimo (stock bajo)
+        mvc.perform(post("/api/inventario/" + id + "/movimientos").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipo\":\"Salida\",\"cantidad\":3,\"usuarioId\":" + dra.getId() + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cantidadActual").value(2))
+                .andExpect(jsonPath("$.bajoStock").value(true));
+        mvc.perform(get("/api/inventario").param("soloBajos", "true")).andExpect(jsonPath("$", hasSize(1)));
+        mvc.perform(post("/api/inventario/" + id + "/movimientos").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipo\":\"Entrada\",\"cantidad\":10}"))
+                .andExpect(jsonPath("$.cantidadActual").value(12))
+                .andExpect(jsonPath("$.bajoStock").value(false));
+        mvc.perform(get("/api/inventario/" + id + "/movimientos"))
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[1].usuarioNombre").value("Dra. Ana López"));
+    }
+
+    @Test
+    void pagosNoExcedenElSaldoYLlevanLaCuenta() throws Exception {
+        String t = com.jayway.jsonpath.JsonPath.read(mvc.perform(post("/api/pacientes/" + juan.getId() + "/tratamientos")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"concepto\":\"Resina\",\"costo\":1200}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.saldo").value(1200.0))
+                .andReturn().getResponse().getContentAsString(), "$.id").toString();
+        String pago = "{\"pacienteId\":%d,\"tratamientoId\":%s,\"monto\":%s,\"metodo\":\"%s\"}";
+        mvc.perform(post("/api/pagos").contentType(MediaType.APPLICATION_JSON).content(pago.formatted(juan.getId(), t, "500", "Efectivo")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.saldoPendiente").value(700.0))
+                .andExpect(jsonPath("$.folio", containsString("P-")));
+        // Más que el saldo
+        mvc.perform(post("/api/pagos").contentType(MediaType.APPLICATION_JSON).content(pago.formatted(juan.getId(), t, "800", "Tarjeta")))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.mensaje", containsString("700")));
+        // Tratamiento de otro paciente
+        mvc.perform(post("/api/pagos").contentType(MediaType.APPLICATION_JSON).content(pago.formatted(maria.getId(), t, "100", "Efectivo")))
+                .andExpect(status().isUnprocessableContent());
+        // Forma de pago no válida
+        mvc.perform(post("/api/pagos").contentType(MediaType.APPLICATION_JSON).content(pago.formatted(juan.getId(), t, "100", "Cheque")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/pagos").contentType(MediaType.APPLICATION_JSON).content(pago.formatted(juan.getId(), t, "700", "Tarjeta")))
+                .andExpect(jsonPath("$.saldoPendiente").value(0.0));
+        mvc.perform(get("/api/pacientes/" + juan.getId() + "/cuenta"))
+                .andExpect(jsonPath("$.totalPagado").value(1200.0))
+                .andExpect(jsonPath("$.saldo").value(0.0))
+                .andExpect(jsonPath("$.pagos", hasSize(2)));
+        mvc.perform(get("/api/pagos/caja"))
+                .andExpect(jsonPath("$.total").value(1200.0))
+                .andExpect(jsonPath("$.porMetodo.Tarjeta").value(700.0));
+        mvc.perform(get("/api/pagos/saldos")).andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void soloSeCobraUnaVezUnaCitaCompletada() throws Exception {
+        int programada = citaGuardada(juan, MANANA, LocalTime.of(9, 0), EstadoCita.Programada).getId();
+        int completada = citaGuardada(juan, HOY, LocalTime.of(9, 0), EstadoCita.Completada).getId();
+        String cuerpo = "{\"concepto\":\"Revisión\",\"costo\":350,\"citaId\":%d}";
+        mvc.perform(post("/api/pacientes/" + juan.getId() + "/tratamientos").contentType(MediaType.APPLICATION_JSON)
+                .content(cuerpo.formatted(programada))).andExpect(status().isUnprocessableContent());
+        mvc.perform(post("/api/pacientes/" + maria.getId() + "/tratamientos").contentType(MediaType.APPLICATION_JSON)
+                .content(cuerpo.formatted(completada))).andExpect(status().isUnprocessableContent());
+        mvc.perform(post("/api/pacientes/" + juan.getId() + "/tratamientos").contentType(MediaType.APPLICATION_JSON)
+                .content(cuerpo.formatted(completada))).andExpect(status().isCreated());
+        mvc.perform(post("/api/pacientes/" + juan.getId() + "/tratamientos").contentType(MediaType.APPLICATION_JSON)
+                .content(cuerpo.formatted(completada))).andExpect(status().isConflict());
+        mvc.perform(get("/api/pagos/saldos"))
+                .andExpect(jsonPath("$[0].pacienteNombre").value("Juan Pérez"))
+                .andExpect(jsonPath("$[0].saldo").value(350.0));
+    }
+
+    @Test
+    void laApiPideSesionYRespetaLosPermisosPorRol() throws Exception {
+        MockMvc seguro = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean(com.gdi.citas.config.RegistroPeticiones.class),
+                        context.getBean(com.gdi.citas.config.FiltroSesion.class)).build();
+        Usuario recepcion = new Usuario();
+        recepcion.setNombreCompleto("Recepción");
+        recepcion.setRol(Rol.Recepcionista);
+        recepcion.setEmail("recepcion@clinica.com");
+        recepcion.setPassword("12345");
+        usuarios.save(recepcion);
+
+        // Sin token: 401 (el horario de la clínica sí es público)
+        seguro.perform(get("/api/citas")).andExpect(status().isUnauthorized());
+        seguro.perform(get("/api/agenda/configuracion")).andExpect(status().isOk());
+        seguro.perform(get("/api/citas").header("Authorization", "Bearer inventado")).andExpect(status().isUnauthorized());
+
+        String token = com.jayway.jsonpath.JsonPath.read(seguro.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"recepcion@clinica.com\",\"password\":\"12345\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(), "$.token");
+        String bearer = "Bearer " + token;
+        seguro.perform(get("/api/citas").header("Authorization", bearer)).andExpect(status().isOk());
+        // Recepción no abre expedientes ni elimina citas
+        seguro.perform(get("/api/pacientes/" + juan.getId() + "/expediente").header("Authorization", bearer))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.mensaje", containsString("expediente")));
+        seguro.perform(delete("/api/citas/1").header("Authorization", bearer)).andExpect(status().isForbidden());
+        // Pero sí cobra
+        seguro.perform(get("/api/pagos/saldos").header("Authorization", bearer)).andExpect(status().isOk());
+
+        // La odontóloga no registra cobros
+        String tokenDra = com.jayway.jsonpath.JsonPath.read(seguro.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"ana@clinica.com\",\"password\":\"12345\"}")).andReturn().getResponse().getContentAsString(), "$.token");
+        seguro.perform(get("/api/pagos/saldos").header("Authorization", "Bearer " + tokenDra)).andExpect(status().isForbidden());
+        seguro.perform(get("/api/pacientes/" + juan.getId() + "/expediente").header("Authorization", "Bearer " + tokenDra))
+                .andExpect(status().isOk());
+
+        // Al cerrar sesión el token deja de servir
+        seguro.perform(post("/api/auth/salir").header("Authorization", bearer)).andExpect(status().isNoContent());
+        seguro.perform(get("/api/citas").header("Authorization", bearer)).andExpect(status().isUnauthorized());
     }
 
     private Cita citaGuardada(Paciente p, LocalDate fecha, LocalTime hora, EstadoCita estado) {

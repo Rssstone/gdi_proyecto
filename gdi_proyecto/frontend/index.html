@@ -55,6 +55,8 @@
             <button class="tab" data-vista="citas" data-icon="lista">Citas</button>
             <button class="tab" data-vista="pacientes" data-icon="usuarios">Pacientes</button>
             <button class="tab" data-vista="tecnico" data-icon="diente">Módulo técnico</button>
+            <button class="tab" data-vista="inventario" data-icon="paquete">Inventario</button>
+            <button class="tab" data-vista="pagos" data-icon="dinero" data-rol="gestion">Pagos</button>
         </nav>
         <div class="topbar__derecha">
             <div class="reloj" id="reloj" title="Hora de la clínica"></div>
@@ -177,6 +179,35 @@
                 <div id="tabla-tecnico"></div>
             </div>
         </section>
+
+        <!-- Inventario de materiales (RF-10) -->
+        <section id="vista-inventario" class="vista" hidden>
+            <div class="panel">
+                <div class="barra-filtros">
+                    <label class="buscador">
+                        <span data-icon="buscar"></span>
+                        <input type="search" id="inventario-buscar" placeholder="Buscar material…">
+                    </label>
+                    <div class="segmentos" id="inventario-filtro">
+                        <button data-filtro="todos" class="activo">Todos</button>
+                        <button data-filtro="bajos">Stock bajo</button>
+                    </div>
+                    <button class="btn btn--primario" id="btn-nuevo-material" data-icon="mas">Nuevo material</button>
+                </div>
+                <div id="tabla-inventario"></div>
+            </div>
+        </section>
+
+        <!-- Pagos: caja del día, saldos y estado de cuenta -->
+        <section id="vista-pagos" class="vista" hidden>
+            <div class="panel">
+                <div class="barra-filtros">
+                    <p class="texto-suave" style="margin:0">Cobros de hoy y pacientes que deben. Para cobrar, busca al paciente.</p>
+                    <button class="btn btn--primario" id="btn-registrar-cobro" data-icon="dinero">Registrar cobro</button>
+                </div>
+                <div id="contenido-pagos"></div>
+            </div>
+        </section>
     </main>
 </div>
 
@@ -202,6 +233,8 @@
 <script src="js/pacientes.js"></script>
 <script src="js/expediente.js"></script>
 <script src="js/tecnico.js"></script>
+<script src="js/inventario.js"></script>
+<script src="js/pagos.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

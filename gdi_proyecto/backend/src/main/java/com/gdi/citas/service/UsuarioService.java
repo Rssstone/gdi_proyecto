@@ -8,7 +8,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.gdi.citas.config.Bitacora;
+import com.gdi.citas.config.Sesiones;
 import com.gdi.citas.dto.UsuarioDtos.LoginRequest;
+import com.gdi.citas.dto.UsuarioDtos.LoginResponse;
 import com.gdi.citas.dto.UsuarioDtos.UsuarioResponse;
 import com.gdi.citas.exception.ReglaNegocioException;
 import com.gdi.citas.model.Rol;
@@ -20,19 +22,22 @@ public class UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
+    private final Sesiones sesiones;
 
-    public UsuarioService(UsuarioRepository usuarioRepository, PasswordEncoder passwordEncoder) {
+    public UsuarioService(UsuarioRepository usuarioRepository, PasswordEncoder passwordEncoder, Sesiones sesiones) {
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
+        this.sesiones = sesiones;
     }
 
     @Transactional
-    public UsuarioResponse login(LoginRequest req) {
+    public LoginResponse login(LoginRequest req) {
         Usuario usuario = usuarioRepository.findByEmailIgnoreCase(req.email().trim())
                 .filter(u -> coincide(u, req.password()))
                 .orElseThrow(() -> new ReglaNegocioException(HttpStatus.UNAUTHORIZED, "Correo o contraseña incorrectos."));
-        Bitacora.anotar("Entró {} ({})", usuario.getNombreCompleto(), usuario.getRol());
-        return UsuarioResponse.de(usuario);
+        Bitacora.anotar("Entró {} ({}) · se le entregó un token de sesión", usuario.getNombreCompleto(), usuario.getRol());
+        return new LoginResponse(usuario.getId(), usuario.getNombreCompleto(), usuario.getEmail(), usuario.getRol(),
+                sesiones.abrir(usuario));
     }
 
     @Transactional(readOnly = true)

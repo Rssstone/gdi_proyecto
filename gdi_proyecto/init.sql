@@ -57,8 +57,10 @@ CREATE TABLE tratamientos (
     condicion_llegada TEXT,
     procedimiento_realizado TEXT,
     observaciones_clinicas TEXT,
-    presupuesto_total DECIMAL(10,2),
-    FOREIGN KEY (expediente_id) REFERENCES expedientes(id) ON DELETE CASCADE
+    presupuesto_total DECIMAL(10,2),        -- costo del tratamiento que se le cobra al paciente
+    cita_id INT,                            -- cita completada de la que viene el cobro (opcional)
+    FOREIGN KEY (expediente_id) REFERENCES expedientes(id) ON DELETE CASCADE,
+    FOREIGN KEY (cita_id) REFERENCES citas(id) ON DELETE SET NULL
 );
 
 CREATE TABLE odontogramas (
@@ -130,7 +132,10 @@ CREATE TABLE pagos (
     monto_pagado DECIMAL(10,2) NOT NULL,
     saldo_pendiente DECIMAL(10,2) NOT NULL,
     concepto VARCHAR(255),
+    metodo VARCHAR(20),                     -- Efectivo, Tarjeta o Transferencia
+    usuario_id INT,                         -- quién cobró
     fecha_pago TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
     FOREIGN KEY (paciente_id) REFERENCES pacientes(id) ON DELETE CASCADE,
     FOREIGN KEY (tratamiento_id) REFERENCES tratamientos(id) ON DELETE SET NULL
 );
@@ -138,6 +143,7 @@ CREATE TABLE pagos (
 CREATE TABLE inventario (
     id INT AUTO_INCREMENT PRIMARY KEY,
     nombre_producto VARCHAR(150) NOT NULL,
+    unidad VARCHAR(30),                     -- pieza, caja, cartucho…
     cantidad_actual INT NOT NULL DEFAULT 0,
     nivel_minimo INT NOT NULL DEFAULT 0,
     fecha_ultima_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -151,6 +157,8 @@ CREATE TABLE movimientos_inventario (
     tratamiento_id INT,
     tipo ENUM('Entrada', 'Salida') NOT NULL,
     cantidad INT NOT NULL,
+    existencia_despues INT,                 -- con cuánto quedó la existencia
+    nota VARCHAR(255),
     fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (inventario_id) REFERENCES inventario(id) ON DELETE CASCADE,
     FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
@@ -194,3 +202,17 @@ INSERT INTO fichas_tecnicas (paciente_id, odontologo_id, tipo_trabajo, piezas, m
                              grosor_mm, terminacion, laboratorio, fecha_toma, fecha_entrega, notas) VALUES
 (1, 1, 'Corona', '11', 'Zirconia', 'A2', 8.60, 10.50, 1.50, 'Chamfer', 'Laboratorio Dental Ortiz',
  CURDATE(), DATE_ADD(CURDATE(), INTERVAL 10 DAY), 'Ajustar contacto con la pieza 21');
+
+-- Inventario de ejemplo (el último está en stock bajo).
+INSERT INTO inventario (nombre_producto, unidad, cantidad_actual, nivel_minimo) VALUES
+('Guantes de nitrilo', 'caja', 12, 4),
+('Anestesia (lidocaína)', 'cartucho', 40, 15),
+('Resina compuesta A2', 'jeringa', 6, 3),
+('Cubrebocas', 'caja', 8, 3),
+('Agujas cortas', 'caja', 2, 3);
+
+-- Un tratamiento por cobrar con un abono.
+INSERT INTO tratamientos (expediente_id, fecha_consulta, procedimiento_realizado, presupuesto_total) VALUES
+(1, CURDATE(), 'Resina', 1200.00);
+INSERT INTO pagos (paciente_id, tratamiento_id, monto_pagado, saldo_pendiente, concepto, metodo, usuario_id) VALUES
+(1, 1, 500.00, 700.00, 'Resina', 'Efectivo', 2);
