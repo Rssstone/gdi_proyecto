@@ -156,6 +156,10 @@ const CitasVista = {
             botones.push(`<button class="btn btn--primario" data-accion="completar">${icono('check')}Completada</button>`);
             botones.push(`<button class="btn btn--borde" data-accion="inasistencia">${icono('alerta')}No asistió</button>`);
         }
+        // Integración con pagos: una cita completada se puede cobrar desde aquí.
+        if (c.estado === 'Completada' && gestion) {
+            botones.push(`<button class="btn btn--verde" data-accion="cobrar">${icono('dinero')}Registrar cobro</button>`);
+        }
         botones.push('<span class="separador"></span>');
         if (activa && !c.pasada && gestion) botones.push(`<button class="btn btn--borde" data-accion="cancelar">${icono('x')}Cancelar cita</button>`);
         if (App.puede('eliminar') && c.estado !== 'Completada') {
@@ -200,6 +204,8 @@ const CitasVista = {
                     return this.abrirFormulario({ cita: c });
                 case 'whatsapp':
                     return this.enviarRecordatorio(c);
+                case 'cobrar':
+                    return Cuenta.abrir(c.pacienteId, { cita: c });
                 case 'confirmar':
                     await Api.cambiarEstado(c.id, 'Confirmada');
                     toast('Cita confirmada.');

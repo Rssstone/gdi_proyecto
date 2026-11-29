@@ -72,4 +72,18 @@ const Api = {
     crearFicha: (datos) => peticion('/fichas-tecnicas', { metodo: 'POST', cuerpo: datos }),
     actualizarFicha: (id, datos) => peticion(`/fichas-tecnicas/${id}`, { metodo: 'PUT', cuerpo: datos }),
     eliminarFicha: (id) => peticion(`/fichas-tecnicas/${id}`, { metodo: 'DELETE' }),
+
+    // Inventario de materiales (RF-10)
+    materiales: (q, soloBajos) => peticion('/inventario', { params: { q, soloBajos } }),
+    crearMaterial: (datos) => peticion('/inventario', { metodo: 'POST', cuerpo: datos }),
+    actualizarMaterial: (id, datos) => peticion(`/inventario/${id}`, { metodo: 'PUT', cuerpo: datos }),
+    moverMaterial: (id, datos) => peticion(`/inventario/${id}/movimientos`, { metodo: 'POST', cuerpo: datos }),
+    movimientos: (id) => peticion(`/inventario/${id}/movimientos`),
+
+    // Pagos
+    cuenta: (pacienteId) => peticion(`/pacientes/${pacienteId}/cuenta`),
+    agregarTratamiento: (pacienteId, datos) => peticion(`/pacientes/${pacienteId}/tratamientos`, { metodo: 'POST', cuerpo: datos }),
+    pagar: (datos) => peticion('/pagos', { metodo: 'POST', cuerpo: datos }),
+    saldos: () => peticion('/pagos/saldos'),
+    caja: (desde, hasta) => peticion('/pagos/caja', { params: { desde, hasta } }),
 };

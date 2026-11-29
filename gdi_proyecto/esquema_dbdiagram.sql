@@ -55,8 +55,10 @@ CREATE TABLE tratamientos (
     condicion_llegada TEXT,
     procedimiento_realizado TEXT,
     observaciones_clinicas TEXT,
-    presupuesto_total DECIMAL(10,2),
-    FOREIGN KEY (expediente_id) REFERENCES expedientes(id) ON DELETE CASCADE
+    presupuesto_total DECIMAL(10,2),        -- costo del tratamiento que se le cobra al paciente
+    cita_id INT,                            -- cita completada de la que viene el cobro (opcional)
+    FOREIGN KEY (expediente_id) REFERENCES expedientes(id) ON DELETE CASCADE,
+    FOREIGN KEY (cita_id) REFERENCES citas(id) ON DELETE SET NULL
 );
 
 CREATE TABLE odontogramas (
@@ -128,7 +130,10 @@ CREATE TABLE pagos (
     monto_pagado DECIMAL(10,2) NOT NULL,
     saldo_pendiente DECIMAL(10,2) NOT NULL,
     concepto VARCHAR(255),
+    metodo VARCHAR(20),                     -- Efectivo, Tarjeta o Transferencia
+    usuario_id INT,                         -- quién cobró
     fecha_pago TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
     FOREIGN KEY (paciente_id) REFERENCES pacientes(id) ON DELETE CASCADE,
     FOREIGN KEY (tratamiento_id) REFERENCES tratamientos(id) ON DELETE SET NULL
 );
@@ -136,6 +141,7 @@ CREATE TABLE pagos (
 CREATE TABLE inventario (
     id INT AUTO_INCREMENT PRIMARY KEY,
     nombre_producto VARCHAR(150) NOT NULL,
+    unidad VARCHAR(30),                     -- pieza, caja, cartucho…
     cantidad_actual INT NOT NULL DEFAULT 0,
     nivel_minimo INT NOT NULL DEFAULT 0,
     fecha_ultima_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -149,6 +155,8 @@ CREATE TABLE movimientos_inventario (
     tratamiento_id INT,
     tipo ENUM('Entrada', 'Salida') NOT NULL,
     cantidad INT NOT NULL,
+    existencia_despues INT,                 -- con cuánto quedó la existencia
+    nota VARCHAR(255),
     fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (inventario_id) REFERENCES inventario(id) ON DELETE CASCADE,
     FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,

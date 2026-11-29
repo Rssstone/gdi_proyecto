@@ -57,7 +57,17 @@ public class RegistroPeticiones extends OncePerRequestFilter {
             new String[] {"GET", "/api/fichas-tecnicas/{}", "Detalle de ficha técnica"},
             new String[] {"POST", "/api/fichas-tecnicas", "Crear ficha técnica"},
             new String[] {"PUT", "/api/fichas-tecnicas/{}", "Editar ficha técnica"},
-            new String[] {"DELETE", "/api/fichas-tecnicas/{}", "Eliminar ficha técnica"});
+            new String[] {"DELETE", "/api/fichas-tecnicas/{}", "Eliminar ficha técnica"},
+            new String[] {"GET", "/api/inventario", "Lista de materiales"},
+            new String[] {"POST", "/api/inventario", "Dar de alta material"},
+            new String[] {"PUT", "/api/inventario/{}", "Editar material"},
+            new String[] {"POST", "/api/inventario/{}/movimientos", "Entrada o salida de material"},
+            new String[] {"GET", "/api/inventario/{}/movimientos", "Historial de un material"},
+            new String[] {"GET", "/api/pacientes/{}/cuenta", "Estado de cuenta del paciente"},
+            new String[] {"POST", "/api/pacientes/{}/tratamientos", "Agregar tratamiento por cobrar"},
+            new String[] {"POST", "/api/pagos", "Registrar pago"},
+            new String[] {"GET", "/api/pagos/saldos", "Pacientes con saldo pendiente"},
+            new String[] {"GET", "/api/pagos/caja", "Caja del día"});
 
     private static final List<Object[]> PATRONES = ACCIONES.stream()
             .map(a -> new Object[] {a[0], Pattern.compile(Pattern.quote(a[1]).replace("{}", "\\E[^/]+\\Q")), a[2]})

@@ -23,6 +23,7 @@ const PacientesVista = {
                             ${App.puede('clinico') ? `<button class="btn btn--suave btn--chico" data-accion="expediente">${icono('diente')}Expediente</button>` : ''}
                             <button class="btn-icono" data-accion="historial" title="Ver citas">${icono('lista')}</button>
                             ${gestion ? `<button class="btn-icono" data-accion="editar" title="Editar datos">${icono('editar')}</button>
+                            <button class="btn-icono" data-accion="cuenta" title="Estado de cuenta y pagos">${icono('dinero')}</button>
                             <button class="btn btn--suave btn--chico" data-accion="agendar">${icono('calendario')}Agendar</button>` : ''}
                         </td>
                     </tr>`).join('')}</tbody></table>`;
@@ -33,6 +34,7 @@ const PacientesVista = {
                 if (accion === 'editar') this.abrirFormulario(p, () => App.refrescar());
                 if (accion === 'historial') this.verHistorial(p);
                 if (accion === 'expediente') Expediente.abrir(p);
+                if (accion === 'cuenta') Cuenta.abrir(p.id);
             });
         } catch (err) {
             cont.innerHTML = `<p class="error-form">${esc(err.message)}</p>`;
