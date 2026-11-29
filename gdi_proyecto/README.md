@@ -47,24 +47,31 @@ Sin Docker: levanta MySQL en `localhost:3306` (usuario/contraseña `root`), ejec
 
 ## Módulos
 
-- **Agenda y citas:** el formulario usa listas (procedimiento y hora libre), sin botones por cada opción.
-- **Urgencias (sobrecupo):** botón *Urgencia* en la agenda. Se registra a la hora en que llega el paciente (pasos de
-  5 min, de 10 a 60 min de duración) dentro del horario de atención, aunque el odontólogo tenga cita: el sistema avisa
+- **Agenda y citas:** lista de procedimientos y hora exacta (cualquier minuto, ej. 16:23) con los espacios libres del
+  día como guía.
+- **Urgencias (sobrecupo):** tipo *Urgencia* en el formulario. Se registra a la hora en que llega el paciente
+  (de 10 a 60 min de duración) dentro del horario de atención, aunque el odontólogo tenga cita: el sistema avisa
   con quién se encima para que ese paciente espere unos minutos. Las urgencias no le quitan el espacio a nadie.
 - **Expediente clínico** (Pacientes → *Expediente*): antecedentes y alergias, **odontograma** interactivo con
   numeración FDI y 5 caras por diente (caries, restauración, fractura, corona, endodoncia, implante, bracket, por
   extraer, ausente) y **radiografías / estudios** (JPG, PNG o PDF de hasta 10 MB).
 - **Módulo técnico:** fichas de coronas, puentes, carillas y prótesis con piezas, material, color VITA, medidas en mm,
   terminación, laboratorio y fechas de toma y de entrega. Las llena el odontólogo; recepción solo las consulta.
+- **Inventario:** materiales con existencia y mínimo, entradas y salidas con historial y aviso de *stock bajo*. La
+  existencia nunca queda negativa.
+- **Pagos:** tratamientos por cobrar, abonos (efectivo, tarjeta o transferencia), estado de cuenta, recibo con folio,
+  caja del día y pacientes con saldo. Desde una cita completada se registra su cobro (una sola vez).
+- **Seguridad:** el inicio de sesión entrega un token; la API rechaza peticiones sin sesión (401) y las funciones de
+  otro rol (403): recepción no abre expedientes, el odontólogo no cobra, solo el administrador elimina citas.
 
 ## Reglas de negocio de la agenda
 
 - No se pueden agendar citas en **fechas pasadas** ni en **horas que ya pasaron** (se usa la hora de la Ciudad de
   México del servidor, no la de la computadora).
 - Solo se agenda dentro del **horario de atención**: lunes a viernes 09:00–19:00, sábado 09:00–14:00, domingo
-  cerrado, en intervalos de 30 minutos (configurable en `application.properties`, prefijo `clinica.`).
-- **Cada cita tiene duración** (30 min a 4 h, en bloques de 30). Una extracción de 1 h ocupa dos bloques; la
-  interfaz sugiere la duración según el motivo (limpieza 1 h, endodoncia 1 h 30 min, etc.) y se puede ajustar.
+  cerrado (configurable en `application.properties`, prefijo `clinica.`). La cita empieza a la hora exacta que se
+  acuerde; la agenda se dibuja en renglones de 30 minutos.
+- **Cada cita tiene duración** (10 min a 4 h). La interfaz sugiere la duración según el motivo (limpieza 1 h, endodoncia 1 h 30 min, etc.) y se puede ajustar.
 - La cita completa debe **terminar antes del cierre** (una cita de 1 h no puede empezar a las 18:30).
 - **No se permiten empalmes**: el rango completo de la cita (inicio + duración) no puede encimarse con otra cita
   activa del mismo odontólogo o del mismo paciente. Cancelar una cita libera todos sus bloques.
@@ -102,7 +109,15 @@ para la duración elegida.
 | GET / POST | `/api/pacientes/{id}/estudios` | Lista y sube radiografías (multipart: `archivo`, `tipo`, `descripcion`) |
 | GET / DELETE | `/api/estudios/{id}/archivo`, `/api/estudios/{id}` | Ver o eliminar un estudio |
 | GET / POST / PUT / DELETE | `/api/fichas-tecnicas`, `/api/fichas-tecnicas/{id}` | Módulo técnico |
-| POST | `/api/auth/login` | Inicio de sesión |
+| GET / POST / PUT | `/api/inventario`, `/api/inventario/{id}` | Materiales (`?soloBajos=true` = stock bajo) |
+| GET / POST | `/api/inventario/{id}/movimientos` | Historial y entrada/salida `{ "tipo": "Salida", "cantidad": 2 }` |
+| GET | `/api/pacientes/{id}/cuenta` | Estado de cuenta: tratamientos, pagado, saldo y pagos |
+| POST | `/api/pacientes/{id}/tratamientos` | Tratamiento por cobrar `{ "concepto": "Resina", "costo": 1200, "citaId": null }` |
+| POST | `/api/pagos` | Abono `{ "pacienteId", "tratamientoId", "monto", "metodo": "Efectivo" }` |
+| GET | `/api/pagos/saldos`, `/api/pagos/caja?desde&hasta` | Pacientes con saldo y caja del día |
+| POST | `/api/auth/login`, `/api/auth/salir` | Inicio de sesión (regresa el token) y cierre de sesión |
+
+Todas las rutas (salvo el login y `/api/agenda/configuracion`) piden el encabezado `Authorization: Bearer <token>`.
 
 Cuerpo de `POST/PUT /api/citas`:
 
@@ -123,11 +138,9 @@ Los errores regresan JSON uniforme con el código HTTP correspondiente (400 dato
 cd backend && ./mvnw test
 ```
 
-Las pruebas usan H2 en memoria y un reloj fijo para validar fechas/horas pasadas, horario de atención, empalmes,
-transiciones de estado, disponibilidad e inicio de sesión.
+Son 28 pruebas con H2 en memoria y un reloj fijo: horario, empalmes, hora exacta, estados, urgencias, odontograma,
+fichas técnicas, radiografías, inventario, pagos y seguridad por rol.
 
 ## Pendiente para siguientes entregas
 
-- Autorización en el backend con Spring Security + tokens: por ahora los permisos por rol se aplican en la
-  interfaz, pero la API todavía no valida quién hace cada petición.
 - Envío automático de recordatorios (hoy se abre WhatsApp con el mensaje ya redactado).
