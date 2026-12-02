@@ -87,6 +87,7 @@ const Api = {
     eliminarFicha: (id) => peticion(`/fichas-tecnicas/${id}`, { metodo: 'DELETE' }),
 
     // Inventario de materiales (RF-10)
+    catalogos: () => peticion('/catalogos'),
     materiales: (q, soloBajos) => peticion('/inventario', { params: { q, soloBajos } }),
     crearMaterial: (datos) => peticion('/inventario', { metodo: 'POST', cuerpo: datos }),
     actualizarMaterial: (id, datos) => peticion(`/inventario/${id}`, { metodo: 'PUT', cuerpo: datos }),

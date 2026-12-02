@@ -1,5 +1,34 @@
 /* Inventario de materiales: existencias, entradas, salidas y aviso de stock bajo (RF-10). */
 
+/** Listas cerradas del backend (materiales, tratamientos con precio y motivos). Se piden una vez. */
+const Catalogos = {
+    _p: null,
+    obtener() { return this._p ??= Api.catalogos().catch(err => { this._p = null; throw err; }); },
+};
+
+/** Grupo de opciones para elegir con un clic. items: [{valor, texto, sub}] */
+function opcionesHtml(nombre, items, seleccion, lista = false) {
+    return `<div class="opciones ${lista ? 'opciones--lista' : ''}" role="radiogroup">${items.map(i => `<label class="opcion">
+        <input type="radio" name="${nombre}" value="${esc(String(i.valor))}" ${String(i.valor) === String(seleccion) ? 'checked' : ''}>
+        <span>${i.texto}${i.sub ? `<small>${i.sub}</small>` : ''}</span></label>`).join('')}</div>`;
+}
+
+/** Número con botones − y + (no hace falta escribir). */
+function contadorHtml(nombre, valor, min = 0) {
+    return `<div class="contador" data-contador="${nombre}"><button type="button" data-paso="-1" aria-label="Menos">−</button>
+        <input type="number" name="${nombre}" value="${valor}" min="${min}" step="1" inputmode="numeric"><button type="button" data-paso="1" aria-label="Más">+</button></div>`;
+}
+function activarContadores(cont, alCambiar) {
+    cont.querySelectorAll('[data-contador]').forEach(c => {
+        const input = c.querySelector('input');
+        c.querySelectorAll('[data-paso]').forEach(b => b.onclick = () => {
+            input.value = Math.max(Number(input.min || 0), Number(input.value || 0) + Number(b.dataset.paso));
+            alCambiar?.();
+        });
+        input.oninput = () => alCambiar?.();
+    });
+}
+
 const InventarioVista = {
     filtro: 'todos',
     materiales: [],
@@ -56,38 +85,43 @@ const InventarioVista = {
         }
     },
 
-    abrirFormulario(m) {
-        const cuerpo = Modal.abrir(m ? 'Editar material' : 'Nuevo material', `
+    async abrirFormulario(m) {
+        let cat;
+        try { cat = await Catalogos.obtener(); } catch (err) { toast(err.message, 'error'); return; }
+        const registrados = new Set((await Api.materiales('', false).catch(() => [])).map(x => x.nombre.toLowerCase()));
+        const disponibles = cat.materiales.filter(x => !registrados.has(x.nombre.toLowerCase()));
+        if (!m && !disponibles.length) { toast('Todos los materiales del catálogo ya están dados de alta.', 'info'); return; }
+        const cuerpo = Modal.abrir(m ? `Editar ${m.nombre}` : 'Dar de alta un material', `
             <form id="form-material" novalidate>
                 <p class="error-form" id="material-error" hidden></p>
-                <label class="campo"><span class="campo__etiqueta">Nombre <b class="req">*</b></span>
-                    <input type="text" name="nombre" maxlength="150" placeholder="Ej. Guantes de nitrilo">
-                    <span class="campo__error" data-error="nombre"></span></label>
+                ${m ? `<label class="campo"><span class="campo__etiqueta">Material</span>
+                        <span class="dato-fijo">${esc(m.nombre)} · se cuenta en ${esc(m.unidad || 'unidades')}</span></label>`
+                    : `<label class="campo"><span class="campo__etiqueta">Material <b class="req">*</b></span>
+                        <select name="nombre"><option value="">Elige un material de la lista…</option>
+                        ${disponibles.map(x => `<option value="${esc(x.nombre)}">${esc(x.nombre)} (${esc(x.unidad)})</option>`).join('')}</select>
+                        <span class="campo__error" data-error="nombre"></span></label>`}
                 <div class="fila-campos">
-                    <label class="campo"><span class="campo__etiqueta">Unidad</span>
-                        <input type="text" name="unidad" maxlength="30" placeholder="caja, pieza, cartucho…"></label>
-                    ${m ? '' : `<label class="campo"><span class="campo__etiqueta">Existencia inicial</span>
-                        <input type="number" name="cantidadInicial" min="0" step="1" value="0">
+                    ${m ? '' : `<label class="campo"><span class="campo__etiqueta">Existencia inicial</span>${contadorHtml('cantidadInicial', 0)}
                         <span class="campo__error" data-error="cantidadInicial"></span></label>`}
-                    <label class="campo"><span class="campo__etiqueta">Mínimo para reponer <b class="req">*</b></span>
-                        <input type="number" name="nivelMinimo" min="0" step="1">
+                    <label class="campo"><span class="campo__etiqueta">Mínimo para reponer <b class="req">*</b></span>${contadorHtml('nivelMinimo', m ? m.nivelMinimo : 2)}
                         <span class="campo__error" data-error="nivelMinimo"></span></label>
                 </div>
-                <p class="campo__ayuda">Cuando la existencia llegue al mínimo, el material aparece como <b>Stock bajo</b>.</p>
+                <p class="campo__ayuda">Solo se pueden dar de alta materiales del catálogo de la clínica. Cuando la existencia llegue al mínimo, aparece como <b>Stock bajo</b>.</p>
                 <div class="acciones-form">
                     <button type="button" class="btn btn--borde" data-cerrar>Cancelar</button>
                     <button type="submit" class="btn btn--primario">${icono('check')}Guardar</button>
                 </div>
             </form>`, { chico: true });
         const form = cuerpo.querySelector('form');
-        if (m) { form.nombre.value = m.nombre; form.unidad.value = m.unidad || ''; form.nivelMinimo.value = m.nivelMinimo; }
+        activarContadores(form);
         form.onsubmit = async e => {
             e.preventDefault();
             const datos = {
-                nombre: form.nombre.value.trim(), unidad: form.unidad.value.trim(),
-                nivelMinimo: form.nivelMinimo.value === '' ? null : Number(form.nivelMinimo.value),
+                nombre: m ? m.nombre : form.nombre.value,
+                nivelMinimo: Number(form.nivelMinimo.value || 0),
                 cantidadInicial: m ? null : Number(form.cantidadInicial.value || 0),
             };
+            if (!datos.nombre) return mostrarErrorFormulario(cuerpo, '#material-error', { message: 'Elige el material de la lista.', campos: { nombre: 'Elige un material.' } });
             try {
                 await (m ? Api.actualizarMaterial(m.id, datos) : Api.crearMaterial(datos));
                 Modal.cerrar();
@@ -97,17 +131,20 @@ const InventarioVista = {
         };
     },
 
-    abrirMovimiento(m, tipo) {
+    async abrirMovimiento(m, tipo) {
+        let cat;
+        try { cat = await Catalogos.obtener(); } catch (err) { toast(err.message, 'error'); return; }
         const entrada = tipo === 'Entrada';
+        const motivos = entrada ? cat.motivosEntrada : cat.motivosSalida;
         const cuerpo = Modal.abrir(`${entrada ? 'Entrada' : 'Salida'} de ${m.nombre}`, `
             <form novalidate>
                 <p class="error-form" id="mov-error" hidden></p>
                 <p class="aviso aviso--info">Existencia actual: <b>${m.cantidadActual} ${esc(m.unidad || 'unidades')}</b> · mínimo ${m.nivelMinimo}</p>
-                <label class="campo"><span class="campo__etiqueta">Cantidad que ${entrada ? 'llega' : 'sale'} <b class="req">*</b></span>
-                    <input type="number" name="cantidad" min="1" step="1" value="1">
+                <label class="campo"><span class="campo__etiqueta">Cantidad que ${entrada ? 'llega' : 'sale'} (${esc(m.unidad || 'unidades')}) <b class="req">*</b></span>
+                    ${contadorHtml('cantidad', 1, 1)}
                     <span class="campo__error" data-error="cantidad"></span></label>
-                <label class="campo"><span class="campo__etiqueta">Nota</span>
-                    <input type="text" name="nota" maxlength="255" placeholder="${entrada ? 'Ej. Compra a proveedor' : 'Ej. Usado en resina de Juan Pérez'}"></label>
+                <div class="campo"><span class="campo__etiqueta">Motivo <b class="req">*</b></span>
+                    ${opcionesHtml('nota', motivos.map(x => ({ valor: x, texto: esc(x) })), motivos[0])}</div>
                 <p class="campo__ayuda" id="mov-ayuda"></p>
                 <div class="acciones-form">
                     <button type="button" class="btn btn--borde" data-cerrar>Cancelar</button>
@@ -121,11 +158,11 @@ const InventarioVista = {
             cuerpo.querySelector('#mov-ayuda').textContent = queda < 0
                 ? `No alcanza: solo hay ${m.cantidadActual}.` : `Quedarán ${queda}${queda <= m.nivelMinimo ? ' (stock bajo)' : ''}.`;
         };
-        form.cantidad.oninput = ayuda; ayuda();
+        activarContadores(form, ayuda); ayuda();
         form.onsubmit = async e => {
             e.preventDefault();
             try {
-                const r = await Api.moverMaterial(m.id, { tipo, cantidad: Number(form.cantidad.value), nota: form.nota.value.trim(), usuarioId: App.usuario.id });
+                const r = await Api.moverMaterial(m.id, { tipo, cantidad: Number(form.cantidad.value), nota: form.nota.value, usuarioId: App.usuario.id });
                 Modal.cerrar();
                 toast(`${tipo} registrada: ${r.nombre} quedó en ${r.cantidadActual}.`, r.bajoStock ? 'info' : 'ok');
                 this.cargar();
@@ -148,7 +185,7 @@ const InventarioVista = {
                     <td><small>${esc(v.usuarioNombre || '—')}</small></td></tr>`).join('')}</tbody></table>`
                     : vacio('Este material todavía no tiene entradas ni salidas.', 'lista')}
                 <div class="acciones-form">
-                    <button class="btn btn--borde" id="mat-editar">${icono('editar')}Editar material</button>
+                    <button class="btn btn--borde" id="mat-editar">${icono('editar')}Cambiar mínimo</button>
                     <button class="btn btn--suave" id="mat-entrada">${icono('mas')}Entrada</button>
                     <button class="btn btn--primario" id="mat-salida">${icono('siguiente')}Salida</button>
                 </div>`;

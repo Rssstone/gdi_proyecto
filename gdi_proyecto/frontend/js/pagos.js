@@ -53,7 +53,7 @@ const Cuenta = {
     async abrir(pacienteId, { cita } = {}) {
         const cuerpo = Modal.abrir('Estado de cuenta', '<div class="cargando"></div>', { grande: true });
         try {
-            const c = await Api.cuenta(pacienteId);
+            const [c, cat] = await Promise.all([Api.cuenta(pacienteId), Catalogos.obtener()]);
             cuerpo.innerHTML = `
                 <div class="cuenta__cabecera">
                     <div><h4>${esc(c.pacienteNombre)}</h4><small>${esc(c.telefono || '')}</small></div>
@@ -63,6 +63,8 @@ const Cuenta = {
                         <div><small>Saldo</small><b class="${Number(c.saldo) > 0 ? 'texto-rojo' : 'texto-verde'}">${dinero(c.saldo)}</b></div>
                     </div>
                 </div>
+                ${App.puede('gestion') && c.tratamientos.some(t => Number(t.saldo) > 0)
+                    ? `<div class="acciones-form" style="justify-content:flex-start"><button class="btn btn--verde" id="cuenta-pagar">${icono('dinero')}Registrar pago</button></div>` : ''}
                 <h4 class="subtitulo">Tratamientos</h4>
                 ${c.tratamientos.length ? `<table class="tabla"><thead><tr><th>Fecha</th><th>Concepto</th><th>Costo</th><th>Pagado</th><th>Saldo</th><th></th></tr></thead>
                     <tbody>${c.tratamientos.map(t => `<tr data-id="${t.id}">
@@ -75,12 +77,11 @@ const Cuenta = {
                 ${App.puede('gestion') ? `<form id="form-tratamiento" class="form-linea" novalidate>
                     <p class="error-form" id="trat-error" hidden></p>
                     <div class="fila-campos">
-                        <label class="campo"><span class="campo__etiqueta">Nuevo tratamiento por cobrar</span>
-                            <input type="text" name="concepto" maxlength="255" placeholder="Ej. Limpieza dental">
+                        <label class="campo"><span class="campo__etiqueta">Agregar tratamiento por cobrar (lista de precios)</span>
+                            <select name="concepto"><option value="">Elige el tratamiento…</option>
+                            ${cat.tratamientos.map(x => `<option value="${esc(x.concepto)}">${esc(x.concepto)} — ${dinero(x.precio)}</option>`).join('')}</select>
                             <span class="campo__error" data-error="concepto"></span></label>
-                        <label class="campo"><span class="campo__etiqueta">Costo</span>
-                            <input type="number" name="costo" min="1" step="0.01" placeholder="0.00">
-                            <span class="campo__error" data-error="costo"></span></label>
+                        <label class="campo"><span class="campo__etiqueta">Precio</span><span class="dato-fijo" id="trat-precio">—</span></label>
                     </div>
                     <div class="acciones-form"><button type="submit" class="btn btn--suave">${icono('mas')}Agregar tratamiento</button></div>
                 </form>` : ''}
@@ -94,16 +95,27 @@ const Cuenta = {
                 this.cobrar(c, c.tratamientos.find(t => t.id === Number(b.dataset.cobrar))));
             cuerpo.querySelectorAll('#tabla-pagos tbody tr').forEach(tr => tr.onclick = () =>
                 Recibo.mostrar(c.pagos.find(p => p.id === Number(tr.dataset.id))));
+            cuerpo.querySelector('#cuenta-pagar')?.addEventListener('click', () =>
+                this.cobrar(c, c.tratamientos.find(t => Number(t.saldo) > 0)));
             const form = cuerpo.querySelector('#form-tratamiento');
             if (form) {
-                if (cita) { form.concepto.value = cita.motivo || ''; form.costo.focus(); }
+                const precio = () => {
+                    const x = cat.tratamientos.find(t => t.concepto === form.concepto.value);
+                    cuerpo.querySelector('#trat-precio').textContent = x ? dinero(x.precio) : '—';
+                };
+                form.concepto.onchange = precio;
+                if (cita) {
+                    const motivo = (cita.motivo || '').toLowerCase();
+                    const x = cita.urgente ? cat.tratamientos.find(t => t.concepto === 'Atención de urgencia')
+                        : cat.tratamientos.find(t => t.concepto.toLowerCase() === motivo);
+                    if (x) form.concepto.value = x.concepto;
+                    precio();
+                }
                 form.onsubmit = async e => {
                     e.preventDefault();
+                    if (!form.concepto.value) return mostrarErrorFormulario(cuerpo, '#trat-error', { message: 'Elige el tratamiento de la lista.', campos: { concepto: 'Elige un tratamiento.' } });
                     try {
-                        await Api.agregarTratamiento(pacienteId, {
-                            concepto: form.concepto.value.trim(), costo: form.costo.value === '' ? null : Number(form.costo.value),
-                            citaId: cita?.id ?? null, fecha: cita?.fecha ?? null,
-                        });
+                        await Api.agregarTratamiento(pacienteId, { concepto: form.concepto.value, citaId: cita?.id ?? null, fecha: cita?.fecha ?? null });
                         toast('Tratamiento agregado a la cuenta.');
                         this.abrir(pacienteId);
                     } catch (err) { mostrarErrorFormulario(cuerpo, '#trat-error', err); }
@@ -112,29 +124,46 @@ const Cuenta = {
         } catch (err) { cuerpo.innerHTML = `<p class="error-form">${esc(err.message)}</p>`; }
     },
 
+    /** Montos que se pueden cobrar con un clic: liquidar, la mitad y abonos redondos menores al saldo. */
+    montos(saldo) {
+        const s = Number(saldo);
+        const ops = [{ valor: s.toFixed(2), texto: `Liquidar ${dinero(s)}`, sub: 'paga todo lo que debe' }];
+        const mitad = Math.round(s / 2 / 50) * 50;
+        if (mitad >= 100 && mitad < s) ops.push({ valor: mitad.toFixed(2), texto: `Mitad ${dinero(mitad)}` });
+        [100, 200, 300, 500, 1000, 1500, 2000, 3000, 5000].filter(v => v < s && v !== mitad)
+            .forEach(v => ops.push({ valor: v.toFixed(2), texto: `Abono ${dinero(v)}` }));
+        return ops;
+    },
+
     cobrar(c, t) {
-        const cuerpo = Modal.abrir(`Cobrar · ${t.concepto}`, `
+        const conSaldo = c.tratamientos.filter(x => Number(x.saldo) > 0);
+        const cuerpo = Modal.abrir(`Registrar pago · ${c.pacienteNombre}`, `
             <form novalidate>
                 <p class="error-form" id="pago-error" hidden></p>
-                <p class="aviso aviso--info">${esc(c.pacienteNombre)} · costo ${dinero(t.costo)} · pagado ${dinero(t.pagado)} · <b>debe ${dinero(t.saldo)}</b></p>
-                <div class="fila-campos">
-                    <label class="campo"><span class="campo__etiqueta">Monto <b class="req">*</b></span>
-                        <input type="number" name="monto" min="0.01" step="0.01" max="${t.saldo}" value="${t.saldo}">
-                        <span class="campo__error" data-error="monto"></span></label>
-                    <label class="campo"><span class="campo__etiqueta">Forma de pago <b class="req">*</b></span>
-                        <select name="metodo">${METODOS.map(m => `<option>${m}</option>`).join('')}</select></label>
-                </div>
+                <div class="campo"><span class="campo__etiqueta">¿A qué tratamiento se abona? <b class="req">*</b></span>
+                    ${opcionesHtml('tratamiento', conSaldo.map(x => ({ valor: x.id, texto: `<b>${esc(x.concepto)}</b> <span>debe ${dinero(x.saldo)}</span>`,
+                        sub: `${esc(Fecha.corta(x.fecha))} · costo ${dinero(x.costo)} · pagado ${dinero(x.pagado)}` })), t.id, true)}</div>
+                <div class="campo"><span class="campo__etiqueta">Monto <b class="req">*</b></span><div id="pago-montos"></div>
+                    <span class="campo__error" data-error="monto"></span></div>
+                <div class="campo"><span class="campo__etiqueta">Forma de pago <b class="req">*</b></span>
+                    ${opcionesHtml('metodo', METODOS.map(m => ({ valor: m, texto: m })), 'Efectivo')}</div>
                 <div class="acciones-form">
                     <button type="button" class="btn btn--borde" id="pago-volver">Volver</button>
                     <button type="submit" class="btn btn--verde">${icono('check')}Registrar pago</button>
                 </div>
-            </form>`, { chico: true });
+            </form>`);
         cuerpo.querySelector('#pago-volver').onclick = () => this.abrir(c.pacienteId);
         const form = cuerpo.querySelector('form');
+        const pintarMontos = () => {
+            const x = conSaldo.find(y => y.id === Number(form.tratamiento.value));
+            cuerpo.querySelector('#pago-montos').innerHTML = opcionesHtml('monto', this.montos(x.saldo), Number(x.saldo).toFixed(2));
+        };
+        form.querySelectorAll('input[name=tratamiento]').forEach(r => r.onchange = pintarMontos);
+        pintarMontos();
         form.onsubmit = async e => {
             e.preventDefault();
             try {
-                const pago = await Api.pagar({ pacienteId: c.pacienteId, tratamientoId: t.id, monto: Number(form.monto.value),
+                const pago = await Api.pagar({ pacienteId: c.pacienteId, tratamientoId: Number(form.tratamiento.value), monto: Number(form.monto.value),
                     metodo: form.metodo.value, usuarioId: App.usuario.id });
                 toast(`Pago ${pago.folio} registrado.`);
                 Recibo.mostrar(pago);

@@ -490,43 +490,65 @@ class CitasApplicationTests {
 
     @Test
     void inventarioNoDejaExistenciaNegativaYAvisaStockBajo() throws Exception {
+        // La unidad la pone el catálogo (aunque la pantalla mande otra)
         String id = com.jayway.jsonpath.JsonPath.read(mvc.perform(post("/api/inventario").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"nombre\":\"Guantes de nitrilo\",\"unidad\":\"caja\",\"cantidadInicial\":5,\"nivelMinimo\":2}"))
+                        .content("{\"nombre\":\"Guantes de nitrilo\",\"unidad\":\"lo que sea\",\"cantidadInicial\":5,\"nivelMinimo\":2}"))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.unidad").value("cajas"))
                 .andExpect(jsonPath("$.bajoStock").value(false))
                 .andReturn().getResponse().getContentAsString(), "$.id").toString();
         // Nombre repetido
         mvc.perform(post("/api/inventario").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"nombre\":\"guantes de NITRILO\",\"nivelMinimo\":1}"))
                 .andExpect(status().isConflict());
+        // Material que no está en el catálogo de la clínica
+        mvc.perform(post("/api/inventario").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nombre\":\"Cosa inventada\",\"nivelMinimo\":1}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.mensaje", containsString("catálogo")));
+        // Motivo que no está en la lista
+        mvc.perform(post("/api/inventario/" + id + "/movimientos").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"tipo\":\"Salida\",\"cantidad\":1,\"nota\":\"me lo llevé\"}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.mensaje", containsString("Uso en consulta")));
         // Salida mayor a la existencia
         mvc.perform(post("/api/inventario/" + id + "/movimientos").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"tipo\":\"Salida\",\"cantidad\":6}"))
+                        .content("{\"tipo\":\"Salida\",\"cantidad\":6,\"nota\":\"Uso en consulta\"}"))
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.mensaje", containsString("Solo hay 5")));
         // Salida válida: queda en el mínimo (stock bajo)
         mvc.perform(post("/api/inventario/" + id + "/movimientos").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"tipo\":\"Salida\",\"cantidad\":3,\"usuarioId\":" + dra.getId() + "}"))
+                        .content("{\"tipo\":\"Salida\",\"cantidad\":3,\"nota\":\"Uso en procedimiento\",\"usuarioId\":" + dra.getId() + "}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cantidadActual").value(2))
                 .andExpect(jsonPath("$.bajoStock").value(true));
         mvc.perform(get("/api/inventario").param("soloBajos", "true")).andExpect(jsonPath("$", hasSize(1)));
         mvc.perform(post("/api/inventario/" + id + "/movimientos").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"tipo\":\"Entrada\",\"cantidad\":10}"))
+                        .content("{\"tipo\":\"Entrada\",\"cantidad\":10,\"nota\":\"Compra a proveedor\"}"))
                 .andExpect(jsonPath("$.cantidadActual").value(12))
                 .andExpect(jsonPath("$.bajoStock").value(false));
         mvc.perform(get("/api/inventario/" + id + "/movimientos"))
                 .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].nota").value("Compra a proveedor"))
                 .andExpect(jsonPath("$[1].usuarioNombre").value("Dra. Ana López"));
+        mvc.perform(get("/api/catalogos"))
+                .andExpect(jsonPath("$.materiales[0].nombre").exists())
+                .andExpect(jsonPath("$.tratamientos[0].precio").exists());
     }
 
     @Test
     void pagosNoExcedenElSaldoYLlevanLaCuenta() throws Exception {
         String t = com.jayway.jsonpath.JsonPath.read(mvc.perform(post("/api/pacientes/" + juan.getId() + "/tratamientos")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"concepto\":\"Resina\",\"costo\":1200}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"concepto\":\"Resina\",\"costo\":9}"))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.costo").value(1200.0))   // el precio sale de la lista, no de la pantalla
                 .andExpect(jsonPath("$.saldo").value(1200.0))
                 .andReturn().getResponse().getContentAsString(), "$.id").toString();
+        // Tratamiento que no está en la lista de precios
+        mvc.perform(post("/api/pacientes/" + juan.getId() + "/tratamientos").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"concepto\":\"Descuento de amigo\",\"costo\":1}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.mensaje", containsString("lista de precios")));
         String pago = "{\"pacienteId\":%d,\"tratamientoId\":%s,\"monto\":%s,\"metodo\":\"%s\"}";
         mvc.perform(post("/api/pagos").contentType(MediaType.APPLICATION_JSON).content(pago.formatted(juan.getId(), t, "500", "Efectivo")))
                 .andExpect(status().isCreated())
@@ -558,7 +580,7 @@ class CitasApplicationTests {
     void soloSeCobraUnaVezUnaCitaCompletada() throws Exception {
         int programada = citaGuardada(juan, MANANA, LocalTime.of(9, 0), EstadoCita.Programada).getId();
         int completada = citaGuardada(juan, HOY, LocalTime.of(9, 0), EstadoCita.Completada).getId();
-        String cuerpo = "{\"concepto\":\"Revisión\",\"costo\":350,\"citaId\":%d}";
+        String cuerpo = "{\"concepto\":\"Revisión general\",\"citaId\":%d}";
         mvc.perform(post("/api/pacientes/" + juan.getId() + "/tratamientos").contentType(MediaType.APPLICATION_JSON)
                 .content(cuerpo.formatted(programada))).andExpect(status().isUnprocessableContent());
         mvc.perform(post("/api/pacientes/" + maria.getId() + "/tratamientos").contentType(MediaType.APPLICATION_JSON)
@@ -569,7 +591,7 @@ class CitasApplicationTests {
                 .content(cuerpo.formatted(completada))).andExpect(status().isConflict());
         mvc.perform(get("/api/pagos/saldos"))
                 .andExpect(jsonPath("$[0].pacienteNombre").value("Juan Pérez"))
-                .andExpect(jsonPath("$[0].saldo").value(350.0));
+                .andExpect(jsonPath("$[0].saldo").value(300.0));
     }
 
     @Test

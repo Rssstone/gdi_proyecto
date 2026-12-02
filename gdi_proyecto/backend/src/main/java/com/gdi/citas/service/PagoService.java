@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.gdi.citas.config.Bitacora;
+import com.gdi.citas.config.Catalogo;
 import com.gdi.citas.dto.PagoDtos.CajaResponse;
 import com.gdi.citas.dto.PagoDtos.CuentaResponse;
 import com.gdi.citas.dto.PagoDtos.PagoRequest;
@@ -44,6 +45,7 @@ import com.gdi.citas.repository.UsuarioRepository;
  * - El tratamiento debe ser del mismo paciente que paga.
  * - Si el cobro viene de una cita, la cita debe ser del paciente, estar completada y no tener ya un cobro.
  * - Saldo del paciente = suma de costos - suma de pagos.
+ * - El tratamiento se elige de la lista de precios de la clínica (Catalogo): el costo no lo escribe la recepción.
  */
 @Service
 public class PagoService {
@@ -56,17 +58,19 @@ public class PagoService {
     private final PagoRepository pagoRepository;
     private final CitaRepository citaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final Catalogo catalogo;
     private final Clock clock;
 
     public PagoService(PacienteRepository pacienteRepository, ExpedienteRepository expedienteRepository,
                        TratamientoRepository tratamientoRepository, PagoRepository pagoRepository,
-                       CitaRepository citaRepository, UsuarioRepository usuarioRepository, Clock clock) {
+                       CitaRepository citaRepository, UsuarioRepository usuarioRepository, Catalogo catalogo, Clock clock) {
         this.pacienteRepository = pacienteRepository;
         this.expedienteRepository = expedienteRepository;
         this.tratamientoRepository = tratamientoRepository;
         this.pagoRepository = pagoRepository;
         this.citaRepository = citaRepository;
         this.usuarioRepository = usuarioRepository;
+        this.catalogo = catalogo;
         this.clock = clock;
     }
 
@@ -87,6 +91,8 @@ public class PagoService {
     @Transactional
     public TratamientoResponse agregarTratamiento(Integer pacienteId, TratamientoRequest req) {
         Paciente p = buscarPaciente(pacienteId);
+        Catalogo.TratamientoCatalogo precio = catalogo.tratamiento(req.concepto()).orElseThrow(() -> new ReglaNegocioException(
+                "Elige el tratamiento de la lista de precios; «" + req.concepto() + "» no está en la lista."));
         LocalDate hoy = LocalDate.now(clock);
         LocalDate fecha = req.fecha() == null ? hoy : req.fecha();
         if (fecha.isAfter(hoy)) {
@@ -110,8 +116,8 @@ public class PagoService {
         t.setExpediente(expedienteDe(p));
         t.setCita(cita);
         t.setFecha(fecha);
-        t.setConcepto(req.concepto().trim());
-        t.setCosto(req.costo().setScale(2, java.math.RoundingMode.HALF_UP));
+        t.setConcepto(precio.concepto());
+        t.setCosto(precio.precio());
         t.setObservaciones(req.observaciones() == null || req.observaciones().isBlank() ? null : req.observaciones().trim());
         tratamientoRepository.save(t);
         Bitacora.anotar("Tratamiento #{} por cobrar a {}: {} · ${}", t.getId(), p.getNombreCompleto(), t.getConcepto(), t.getCosto());

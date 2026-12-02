@@ -205,11 +205,11 @@ INSERT INTO fichas_tecnicas (paciente_id, odontologo_id, tipo_trabajo, piezas, m
 
 -- Inventario de ejemplo (el último está en stock bajo).
 INSERT INTO inventario (nombre_producto, unidad, cantidad_actual, nivel_minimo) VALUES
-('Guantes de nitrilo', 'caja', 12, 4),
-('Anestesia (lidocaína)', 'cartucho', 40, 15),
-('Resina compuesta A2', 'jeringa', 6, 3),
-('Cubrebocas', 'caja', 8, 3),
-('Agujas cortas', 'caja', 2, 3);
+('Guantes de nitrilo', 'cajas', 12, 4),
+('Anestesia lidocaína 2%', 'cartuchos', 40, 15),
+('Resina compuesta A2', 'jeringas', 6, 3),
+('Cubrebocas', 'cajas', 8, 3),
+('Agujas dentales cortas', 'cajas', 2, 3);
 
 -- Un tratamiento por cobrar con un abono.
 INSERT INTO tratamientos (expediente_id, fecha_consulta, procedimiento_realizado, presupuesto_total) VALUES

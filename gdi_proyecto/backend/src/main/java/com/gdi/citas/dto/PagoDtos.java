@@ -24,8 +24,8 @@ public final class PagoDtos {
 
     /** Tratamiento que se le cobra al paciente. Si viene de una cita completada, se manda su id. */
     public record TratamientoRequest(
-            @NotBlank(message = "Escribe el concepto (ej. Limpieza dental)") @Size(max = 255, message = "Máximo 255 caracteres") String concepto,
-            @NotNull(message = "Indica el costo")
+            @NotBlank(message = "Elige el tratamiento de la lista") @Size(max = 255, message = "Máximo 255 caracteres") String concepto,
+            /** Se ignora: el costo sale de la lista de precios (Catalogo). Se deja para compatibilidad. */
             @DecimalMin(value = "1", message = "El costo mínimo es $1") @DecimalMax(value = "1000000", message = "Máximo $1,000,000") BigDecimal costo,
             LocalDate fecha,
             Integer citaId,
