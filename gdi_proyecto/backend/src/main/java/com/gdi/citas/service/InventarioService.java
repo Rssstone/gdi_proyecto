@@ -150,8 +150,4 @@ public class InventarioService {
     private static String unidad(Material m) {
         return m.getUnidad() == null ? "unidades" : m.getUnidad();
     }
-
-    private static String limpiar(String texto) {
-        return texto == null || texto.isBlank() ? null : texto.trim();
-    }
 }
