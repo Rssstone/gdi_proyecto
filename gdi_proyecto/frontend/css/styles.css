@@ -611,7 +611,7 @@ input[type=file] { padding: 7px 10px; background: var(--blanco); }
 .opciones--lista { flex-direction: column; }
 .opciones--lista .opcion span { width: 100%; }
 .opciones--lista .opcion span b { color: inherit; }
-.opciones--lista .opcion span span { display: inline; border: 0; padding: 0; margin-left: 8px; color: var(--rojo-600, #c0392b); font-weight: 800; }
+.opciones--lista .opcion span span { display: inline; border: 0; padding: 0; background: none; box-shadow: none; margin-left: 8px; color: var(--rojo-600, #c0392b); font-weight: 800; }
 .contador { display: inline-flex; align-items: center; border: 1px solid var(--gris-300); border-radius: 10px; overflow: hidden; }
 .contador button { border: 0; background: var(--gris-100); width: 42px; height: 40px; font-size: 20px; font-weight: 800; cursor: pointer; color: var(--gris-700); }
 .contador button:hover { background: var(--azul-50); color: var(--azul-700); }
