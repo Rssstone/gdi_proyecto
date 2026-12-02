@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.gdi.citas.config.Bitacora;
+import com.gdi.citas.config.Catalogo;
 import com.gdi.citas.dto.InventarioDtos.MaterialRequest;
 import com.gdi.citas.dto.InventarioDtos.MaterialResponse;
 import com.gdi.citas.dto.InventarioDtos.MovimientoRequest;
@@ -29,6 +30,7 @@ import com.gdi.citas.repository.UsuarioRepository;
  * - La existencia nunca queda negativa: no se puede sacar más de lo que hay.
  * - Cada entrada o salida queda registrada con quién la hizo y con cuánto quedó la existencia.
  * - Un material está en "stock bajo" cuando su existencia llega al mínimo.
+ * - El nombre, la unidad y el motivo de cada movimiento se eligen de listas cerradas (Catalogo): nadie los escribe a mano.
  */
 @Service
 public class InventarioService {
@@ -36,14 +38,22 @@ public class InventarioService {
     private final MaterialRepository materialRepository;
     private final MovimientoInventarioRepository movimientoRepository;
     private final UsuarioRepository usuarioRepository;
+    private final Catalogo catalogo;
     private final Clock clock;
 
     public InventarioService(MaterialRepository materialRepository, MovimientoInventarioRepository movimientoRepository,
-                             UsuarioRepository usuarioRepository, Clock clock) {
+                             UsuarioRepository usuarioRepository, Catalogo catalogo, Clock clock) {
         this.materialRepository = materialRepository;
         this.movimientoRepository = movimientoRepository;
         this.usuarioRepository = usuarioRepository;
+        this.catalogo = catalogo;
         this.clock = clock;
+    }
+
+    /** El material debe estar en la lista de la clínica; de ahí salen su nombre exacto y su unidad. */
+    private Catalogo.MaterialCatalogo delCatalogo(String nombre) {
+        return catalogo.material(nombre).orElseThrow(() ->
+                new ReglaNegocioException("Elige el material de la lista; «" + nombre + "» no está en el catálogo de la clínica."));
     }
 
     @Transactional(readOnly = true)
@@ -57,13 +67,14 @@ public class InventarioService {
 
     @Transactional
     public MaterialResponse crear(MaterialRequest req) {
-        String nombre = req.nombre().trim();
+        Catalogo.MaterialCatalogo cat = delCatalogo(req.nombre());
+        String nombre = cat.nombre();
         materialRepository.findFirstByNombreIgnoreCase(nombre).ifPresent(m -> {
             throw ReglaNegocioException.conflicto("Ya existe un material llamado «" + m.getNombre() + "».");
         });
         Material m = new Material();
         m.setNombre(nombre);
-        m.setUnidad(limpiar(req.unidad()));
+        m.setUnidad(cat.unidad());
         m.setNivelMinimo(req.nivelMinimo());
         m.setCantidadActual(req.cantidadInicial() == null ? 0 : req.cantidadInicial());
         m.setActualizado(ahora());
@@ -76,12 +87,13 @@ public class InventarioService {
     @Transactional
     public MaterialResponse actualizar(Integer id, MaterialRequest req) {
         Material m = buscar(id);
-        String nombre = req.nombre().trim();
+        Catalogo.MaterialCatalogo cat = delCatalogo(req.nombre());
+        String nombre = cat.nombre();
         materialRepository.findFirstByNombreIgnoreCase(nombre).filter(otro -> !otro.getId().equals(id)).ifPresent(otro -> {
             throw ReglaNegocioException.conflicto("Ya existe un material llamado «" + otro.getNombre() + "».");
         });
         m.setNombre(nombre);
-        m.setUnidad(limpiar(req.unidad()));
+        m.setUnidad(cat.unidad());
         m.setNivelMinimo(req.nivelMinimo());
         m.setActualizado(ahora());
         Bitacora.anotar("Material #{} actualizado: {} · mínimo {}", id, nombre, req.nivelMinimo());
@@ -92,6 +104,10 @@ public class InventarioService {
     @Transactional
     public MaterialResponse registrarMovimiento(Integer id, MovimientoRequest req) {
         Material m = buscar(id);
+        String motivo = catalogo.motivos(req.tipo()).stream()
+                .filter(x -> x.equalsIgnoreCase(req.nota() == null ? "" : req.nota().trim())).findFirst()
+                .orElseThrow(() -> new ReglaNegocioException("Elige el motivo de la " + req.tipo().name().toLowerCase()
+                        + " de la lista: " + String.join(", ", catalogo.motivos(req.tipo())) + "."));
         int antes = m.getCantidadActual();
         int despues = req.tipo() == TipoMovimiento.Entrada ? antes + req.cantidad() : antes - req.cantidad();
         if (despues < 0) {
@@ -106,7 +122,7 @@ public class InventarioService {
         mov.setTipo(req.tipo());
         mov.setCantidad(req.cantidad());
         mov.setExistenciaDespues(despues);
-        mov.setNota(limpiar(req.nota()));
+        mov.setNota(motivo);
         mov.setUsuario(req.usuarioId() == null ? null : usuarioRepository.findById(req.usuarioId()).orElse(null));
         mov.setFecha(ahora());
         movimientoRepository.save(mov);

@@ -598,3 +598,22 @@ input[type=file] { padding: 7px 10px; background: var(--blanco); }
         text-align: center; font-size: 11px; font-weight: 700; color: var(--gris-500); margin-bottom: 4px;
     }
 }
+
+/* ---------- Opciones para elegir con un clic (sin escribir) ---------- */
+.opciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.opcion { position: relative; }
+.opcion input { position: absolute; opacity: 0; pointer-events: none; }
+.opcion span { display: inline-flex; flex-direction: column; border: 1.5px solid var(--gris-300); background: var(--blanco); color: var(--gris-700);
+    border-radius: 10px; padding: 8px 14px; font-size: 14px; font-weight: 700; cursor: pointer; line-height: 1.25; }
+.opcion span small { font-weight: 600; color: var(--gris-500); font-size: 12px; }
+.opcion input:checked + span { border-color: var(--azul-600); background: var(--azul-50); color: var(--azul-700); box-shadow: 0 0 0 2px var(--azul-100); }
+.opcion input:focus-visible + span { outline: 2px solid var(--azul-600); }
+.opciones--lista { flex-direction: column; }
+.opciones--lista .opcion span { width: 100%; }
+.opciones--lista .opcion span b { color: inherit; }
+.opciones--lista .opcion span span { display: inline; border: 0; padding: 0; margin-left: 8px; color: var(--rojo-600, #c0392b); font-weight: 800; }
+.contador { display: inline-flex; align-items: center; border: 1px solid var(--gris-300); border-radius: 10px; overflow: hidden; }
+.contador button { border: 0; background: var(--gris-100); width: 42px; height: 40px; font-size: 20px; font-weight: 800; cursor: pointer; color: var(--gris-700); }
+.contador button:hover { background: var(--azul-50); color: var(--azul-700); }
+.contador input { width: 70px; border: 0; text-align: center; font-size: 17px; font-weight: 800; }
+.dato-fijo { padding: 9px 12px; border-radius: 8px; background: var(--gris-100); font-weight: 700; color: var(--gris-900); }
