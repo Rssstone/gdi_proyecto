@@ -124,14 +124,13 @@ const Cuenta = {
         } catch (err) { cuerpo.innerHTML = `<p class="error-form">${esc(err.message)}</p>`; }
     },
 
-    /** Montos que se pueden cobrar con un clic: liquidar, la mitad y abonos redondos menores al saldo. */
+    /** Montos con un clic: liquidar, la mitad, u "Otro monto" para un abono que el paciente decida. */
     montos(saldo) {
         const s = Number(saldo);
         const ops = [{ valor: s.toFixed(2), texto: `Liquidar ${dinero(s)}`, sub: 'paga todo lo que debe' }];
         const mitad = Math.round(s / 2 / 50) * 50;
-        if (mitad >= 100 && mitad < s) ops.push({ valor: mitad.toFixed(2), texto: `Mitad ${dinero(mitad)}` });
-        [100, 200, 300, 500, 1000, 1500, 2000, 3000, 5000].filter(v => v < s && v !== mitad)
-            .forEach(v => ops.push({ valor: v.toFixed(2), texto: `Abono ${dinero(v)}` }));
+        if (mitad >= 100 && mitad < s) ops.push({ valor: mitad.toFixed(2), texto: `Mitad ${dinero(mitad)}`, sub: 'abona la mitad' });
+        ops.push({ valor: 'otro', texto: 'Otro monto', sub: 'abono personalizado' });
         return ops;
     },
 
@@ -144,6 +143,8 @@ const Cuenta = {
                     ${opcionesHtml('tratamiento', conSaldo.map(x => ({ valor: x.id, texto: `<b>${esc(x.concepto)}</b> <span>debe ${dinero(x.saldo)}</span>`,
                         sub: `${esc(Fecha.corta(x.fecha))} · costo ${dinero(x.costo)} · pagado ${dinero(x.pagado)}` })), t.id, true)}</div>
                 <div class="campo"><span class="campo__etiqueta">Monto <b class="req">*</b></span><div id="pago-montos"></div>
+                    <label class="campo" id="pago-otro" hidden style="margin:10px 0 0"><span class="campo__etiqueta">¿Cuánto abona?</span>
+                        <input type="number" name="otroMonto" min="1" step="1" placeholder="Ej. 250" inputmode="decimal"></label>
                     <span class="campo__error" data-error="monto"></span></div>
                 <div class="campo"><span class="campo__etiqueta">Forma de pago <b class="req">*</b></span>
                     ${opcionesHtml('metodo', METODOS.map(m => ({ valor: m, texto: m })), 'Efectivo')}</div>
@@ -154,16 +155,29 @@ const Cuenta = {
             </form>`);
         cuerpo.querySelector('#pago-volver').onclick = () => this.abrir(c.pacienteId);
         const form = cuerpo.querySelector('form');
+        const otro = cuerpo.querySelector('#pago-otro');
         const pintarMontos = () => {
             const x = conSaldo.find(y => y.id === Number(form.tratamiento.value));
             cuerpo.querySelector('#pago-montos').innerHTML = opcionesHtml('monto', this.montos(x.saldo), Number(x.saldo).toFixed(2));
+            form.otroMonto.max = x.saldo;
+            otro.hidden = true;
+            cuerpo.querySelectorAll('input[name=monto]').forEach(r => r.onchange = () => {
+                otro.hidden = form.monto.value !== 'otro';
+                if (!otro.hidden) form.otroMonto.focus();
+            });
         };
         form.querySelectorAll('input[name=tratamiento]').forEach(r => r.onchange = pintarMontos);
         pintarMontos();
         form.onsubmit = async e => {
             e.preventDefault();
+            const x = conSaldo.find(y => y.id === Number(form.tratamiento.value));
+            const monto = form.monto.value === 'otro' ? Number(form.otroMonto.value) : Number(form.monto.value);
+            if (!(monto > 0) || monto > Number(x.saldo)) {
+                return mostrarErrorFormulario(cuerpo, '#pago-error', { message: `Escribe un abono mayor a $0 y de máximo ${dinero(x.saldo)}.`,
+                    campos: { monto: `Máximo ${dinero(x.saldo)}.` } });
+            }
             try {
-                const pago = await Api.pagar({ pacienteId: c.pacienteId, tratamientoId: Number(form.tratamiento.value), monto: Number(form.monto.value),
+                const pago = await Api.pagar({ pacienteId: c.pacienteId, tratamientoId: Number(form.tratamiento.value), monto,
                     metodo: form.metodo.value, usuarioId: App.usuario.id });
                 toast(`Pago ${pago.folio} registrado.`);
                 Recibo.mostrar(pago);
